@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+  />
+  <meta name="theme-color" content="#000000" />
+  <title>4K Digital Signage</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="kiosk-viewport" aria-label="Digital Signage Display">
+    <!-- Layer 1 (Bottom): Ambient looping background video -->
+    <video
+      id="bg-video"
+      class="bg-video"
+      autoplay
+      loop
+      muted
+      playsinline
+      preload="auto"
+      aria-hidden="true"
+    ></video>
+
+    <!-- Layer 2 (Top): Double-buffered 4K WebP slideshow container -->
+    <section
+      id="slideshow"
+      class="slideshow"
+      aria-label="Promotional Slideshow"
+    >
+      <img
+        id="slide-a"
+        class="slide-layer"
+        alt=""
+        decoding="async"
+        draggable="false"
+      />
+      <img
+        id="slide-b"
+        class="slide-layer"
+        alt=""
+        decoding="async"
+        draggable="false"
+      />
+    </section>
+
+    <!-- Minimal non-blocking offline cache indicator -->
+    <div
+      id="loader"
+      class="loader"
+      role="status"
+      aria-live="polite"
+      aria-label="Caching media for offline playback"
+    >
+      <span class="loader-spinner" aria-hidden="true"></span>
+      <span id="loader-text" class="loader-text">Caching media…</span>
+    </div>
+  </main>
+</body>
+</html>

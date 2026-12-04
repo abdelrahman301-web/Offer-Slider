@@ -1,0 +1,144 @@
+/* ==========================================================================
+   4K Digital Signage — Samsung Tizen OS Optimized Stylesheet
+   Rules:
+   - Strictly GPU-composited properties only (opacity, transform: translate3d)
+   - Zero backdrop-filter, box-shadow, blur, or heavy layout/paint triggers
+   - Locked 100vw x 100vh kiosk viewport with hidden cursor
+   ========================================================================== */
+
+:root {
+  --transition-duration: 800ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #000000;
+  cursor: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Kiosk root container (16:9 / 3840x2160 native scaling) */
+.kiosk-viewport {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #000000;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Layer 1 (Bottom): Ambient Background Video */
+.bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+/* Layer 2 (Top): 4K Slideshow Container */
+.slideshow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Double-buffered slide image layers */
+.slide-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: opacity;
+  transition: opacity var(--transition-duration) ease-in-out;
+}
+
+/* Outgoing slide stays solid at z-index 1 while incoming fades in on top */
+.slide-layer.is-outgoing {
+  opacity: 1;
+  z-index: 1;
+  transition: none;
+}
+
+/* Incoming / active slide sits at z-index 2 */
+.slide-layer.is-incoming {
+  opacity: 0;
+  z-index: 2;
+  transition: opacity var(--transition-duration) ease-in-out;
+}
+
+.slide-layer.is-active {
+  opacity: 1;
+  z-index: 2;
+}
+
+/* Minimal non-blocking loader (GPU-only transform + opacity) */
+.loader {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: rgba(12, 12, 14, 0.82);
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  opacity: 1;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 400ms ease-out;
+}
+
+.loader.is-hidden {
+  opacity: 0;
+}
+
+.loader-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #ffffff;
+  transform: translate3d(0, 0, 0);
+  animation: loader-spin 0.9s linear infinite;
+}
+
+@keyframes loader-spin {
+  to {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
