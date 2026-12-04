@@ -18,9 +18,9 @@
 - `app.js` — تحميل الإعدادات والوسائط وإدارة عرض الشرائح.
 - `media-config.json` — مدة العرض والانتقال ومسارات الصور والفيديو الاختياري.
 - `sw.js` — التخزين المؤقت للملفات والوسائط ودعم طلبات أجزاء الفيديو.
-- `public/slideshow/` — صور الشرائح المستخدمة حاليًا.
+- `slideshow/` — صور الشرائح المستخدمة حاليًا.
 - `assets/` — مكان اختياري لفيديو الخلفية.
-- `vercel.json` — إعدادات ترويسات النشر على Vercel.
+- `.nojekyll` — يمنع GitHub Pages من معالجة الملفات باستخدام Jekyll.
 
 ## التشغيل محليًا
 
@@ -36,14 +36,14 @@ python -m http.server 8080
 
 ## إضافة الصور وتحديثها
 
-1. انسخ صور WebP الجديدة إلى `public/slideshow/`.
+1. انسخ صور WebP الجديدة إلى `slideshow/`.
 2. افتح PowerShell في مجلد المشروع وشغّل الأمر التالي. سيعيد بناء قائمة الصور في `media-config.json` من جميع ملفات WebP الموجودة في المجلد، ويحافظ على مدد العرض والفيديو الاختياري، ويرفع إصدار ذاكرة التخزين المؤقت تلقائيًا:
 
 ```powershell
 $configPath = '.\media-config.json'
 $swPath = '.\sw.js'
 $config = Get-Content -Raw $configPath | ConvertFrom-Json
-$slideFiles = @(Get-ChildItem -LiteralPath '.\public\slideshow' -File -Filter '*.webp' |
+$slideFiles = @(Get-ChildItem -LiteralPath '.\slideshow' -File -Filter '*.webp' |
   Sort-Object @{ Expression = {
     if ($_.BaseName -match '\((\d+)\)$') { [int]$matches[1] }
     elseif ($_.BaseName -match '^\d+$') { [int]$matches[0] }
@@ -51,7 +51,7 @@ $slideFiles = @(Get-ChildItem -LiteralPath '.\public\slideshow' -File -Filter '*
   } }, Name)
 
 if ($slideFiles.Count -eq 0) {
-  throw 'لم يتم العثور على صور WebP في public\slideshow.'
+  throw 'لم يتم العثور على صور WebP في slideshow.'
 }
 
 $sw = Get-Content -Raw $swPath
@@ -67,7 +67,7 @@ $sw = [regex]::Replace(
   "const CACHE_VERSION = 'v$nextVersion';",
   1
 )
-$config.slides = @($slideFiles | ForEach-Object { './public/slideshow/' + $_.Name })
+$config.slides = @($slideFiles | ForEach-Object { './slideshow/' + $_.Name })
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Resolve-Path $configPath), ($config | ConvertTo-Json -Depth 10), $utf8NoBom)
 [System.IO.File]::WriteAllText((Resolve-Path $swPath), $sw, $utf8NoBom)
@@ -75,7 +75,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 Write-Output "تم تحديث الإعدادات إلى $($slideFiles.Count) صورة، وإصدار ذاكرة التخزين المؤقت إلى v$nextVersion."
 ```
 
-3. ارفع التغييرات (`media-config.json` و`sw.js` والصور) إلى Vercel أو خادمك.
+3. ارفع التغييرات (`media-config.json` و`sw.js` والصور) إلى GitHub.
 4. اترك صفحة العرض مفتوحة ومتّصلة بالإنترنت. سيكتشف المتصفح إصدار عامل الخدمة الجديد في الفحص التالي، بحد أقصى 6 ساعات أثناء نشاط الصفحة. عند تفعيل عامل الخدمة الجديد، يعيد التطبيق تحميل الصفحة تلقائيًا لتطبيق الإصدار الجديد.
 
 الفحص الدوري يعمل ما دامت صفحة العرض مفتوحة؛ قد يؤجله المتصفح إذا كانت الصفحة متوقفة أو الجهاز غير متصل. لذلك لا تعتمد على الفحص الدوري لتفعيل التحديث فورًا.
@@ -91,6 +91,10 @@ Write-Output "تم تحديث الإعدادات إلى $($slideFiles.Count) ص�
 
 عند تعديل ملفات التطبيق أو الإعدادات يدويًا، ارفع `CACHE_VERSION` في `sw.js` قبل النشر حتى لا تُقدّم الأجهزة ملفات قديمة من الذاكرة المؤقتة.
 
-## النشر
+## النشر على GitHub Pages
 
-ارفع ملفات المشروع إلى مستودع Git، ثم اربطه بمشروع Vercel لنشره كموقع ثابت. إعداد `outputDirectory` في `vercel.json` يحدد جذر المشروع (`.`) كمجلد الإخراج، لأن `index.html` موجود في الجذر بينما مجلد `public/` يحتوي على الوسائط فقط. في إعدادات Vercel، اجعل **Root Directory** هو جذر المستودع، و**Framework Preset** هو **Other**، واترك **Build Command** فارغًا. اختبر عامل الخدمة والتشغيل دون اتصال من خلال HTTPS بعد النشر.
+1. من إعدادات المستودع، افتح **Settings → Pages**.
+2. في **Build and deployment**، اختر **Deploy from a branch**، ثم الفرع `main` والمجلد `/(root)`، واضغط **Save**.
+3. بعد اكتمال النشر، افتح `https://abdelrahman301-web.github.io/Offer-Slider/`.
+
+يستخدم التطبيق مسارات نسبية تبدأ بـ `./`، لذلك يعمل من مسار المشروع على GitHub Pages، ويمكن نقله لاحقًا إلى نطاق مخصص. اختبر عامل الخدمة والتشغيل دون اتصال عبر HTTPS بعد النشر.

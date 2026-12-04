@@ -7,7 +7,6 @@ node_modules/
 !.env.example
 
 # Deployment and build output
-.vercel/
 dist/
 build/
 coverage/

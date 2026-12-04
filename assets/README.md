@@ -1,6 +1,6 @@
 # Optional Background Video
 
-The slideshow images are stored in `../public/slideshow/` and listed in
+The slideshow images are stored in `../slideshow/` and listed in
 `../media-config.json`. This directory is reserved for an optional ambient
 background video.
 
