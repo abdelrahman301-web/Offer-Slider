@@ -256,7 +256,7 @@
     dom.viewport.appendChild(bar);
 
     state.audio = new Audio();
-    state.audio.preload = 'auto';
+    state.audio.preload = 'none';
     state.audio.loop = state.playlist.length === 1;
     state.audio.addEventListener('ended', () => {
       if (state.playlist.length < 2) return;
