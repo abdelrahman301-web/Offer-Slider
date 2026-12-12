@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v7';
+const CACHE_VERSION = 'v8';
 const CACHE_NAME = `signage-cache-${CACHE_VERSION}`;
 
 const APP_SHELL_ASSETS = [
@@ -57,8 +57,14 @@ async function precacheMediaAssets() {
       if (config.backgroundVideo) {
         rawUrls.push(config.backgroundVideo);
       }
-      if (config.backgroundAudio) {
-        rawUrls.push(config.backgroundAudio);
+      const audioUrls = Array.isArray(config.backgroundAudio)
+        ? config.backgroundAudio
+        : typeof config.backgroundAudio === 'string'
+          ? [config.backgroundAudio]
+          : [];
+      const optionalAudioUrls = new Set(audioUrls);
+      if (audioUrls.length > 0) {
+        rawUrls.push(...audioUrls);
       }
       if (Array.isArray(config.slides)) {
         rawUrls.push(...config.slides);
@@ -76,7 +82,7 @@ async function precacheMediaAssets() {
             const response = await fetch(url, { cache: 'reload' });
             if (response.ok) {
               await cache.put(url, response);
-            } else if (!(url === config.backgroundAudio && response.status === 404)) {
+            } else if (!(optionalAudioUrls.has(url) && response.status === 404)) {
               console.warn(`[SW] Failed to pre-cache ${url}: HTTP ${response.status}`);
             }
           }

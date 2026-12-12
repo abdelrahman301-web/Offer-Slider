@@ -40,8 +40,9 @@
     isNavigating: false,
     isPaused: false,
     audio: null,
-    audioFiles: [],
-    audioFileIndex: 0,
+    playlist: [],
+    playlistIndex: 0,
+    playlistErrorAttempts: 0,
     audioObjectUrls: []
   };
 
@@ -65,225 +66,252 @@
   }
 
   function showControlStatus(index = state.currentIndex) {
-      const pill = document.getElementById('control-status');
-      if (!pill) return;
+    const pill = document.getElementById('control-status');
+    if (!pill) return;
 
-      const current = Math.max(0, index) + 1;
-      const icon = state.isPaused ? '▶' : '⏸';
-      pill.textContent = `${icon} ${current} / ${state.slides.length}`;
-      pill.classList.add('is-visible');
-      if (state.statusTimeoutId !== null) {
-        window.clearTimeout(state.statusTimeoutId);
-      }
-      state.statusTimeoutId = window.setTimeout(() => {
-        pill.classList.remove('is-visible');
-        state.statusTimeoutId = null;
-      }, 1800);
+    const current = Math.max(0, index) + 1;
+    const icon = state.isPaused ? '▶' : '⏸';
+    pill.textContent = `${icon} ${current} / ${state.slides.length}`;
+    pill.classList.add('is-visible');
+    if (state.statusTimeoutId !== null) {
+      window.clearTimeout(state.statusTimeoutId);
     }
+    state.statusTimeoutId = window.setTimeout(() => {
+      pill.classList.remove('is-visible');
+      state.statusTimeoutId = null;
+    }, 1800);
+  }
 
   function revealAudioControls() {
-      document.documentElement.classList.add('controls-visible');
-      if (state.controlsTimeoutId !== null) {
-        window.clearTimeout(state.controlsTimeoutId);
-      }
-      state.controlsTimeoutId = window.setTimeout(() => {
-        document.documentElement.classList.remove('controls-visible');
-        state.controlsTimeoutId = null;
-      }, 3000);
+    document.documentElement.classList.add('controls-visible');
+    if (state.controlsTimeoutId !== null) {
+      window.clearTimeout(state.controlsTimeoutId);
     }
+    state.controlsTimeoutId = window.setTimeout(() => {
+      document.documentElement.classList.remove('controls-visible');
+      state.controlsTimeoutId = null;
+    }, 3000);
+  }
 
   function updateAudioButton(button) {
-      if (!state.audio || !state.audio.src) {
-        button.textContent = 'Play Audio';
-      } else if (state.audio.paused) {
-        button.textContent = 'Play Audio';
-      } else {
-        button.textContent = state.audio.muted ? 'Unmute Audio' : 'Mute Audio';
-      }
+    if (!state.audio || !state.audio.src || state.audio.paused) {
+      button.textContent = 'Play Audio';
+    } else {
+      button.textContent = state.audio.muted ? 'Unmute Audio' : 'Mute Audio';
     }
+  }
 
   function playAudio() {
-      if (!state.audio) return;
-      const promise = state.audio.play();
-      if (promise && typeof promise.catch === 'function') {
-        promise.catch((err) => {
-          console.warn('[Signage] Audio playback failed:', err);
-        });
-      }
+    if (!state.audio) return;
+    const promise = state.audio.play();
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch((err) => {
+        console.warn('[Signage] Audio playback failed:', err);
+      });
     }
+  }
 
   function toggleAudio(button) {
-      if (!state.audio) return;
+    if (!state.audio) return;
 
-      if (state.audio.paused) {
-        state.audio.muted = false;
-        playAudio();
-      } else {
-        state.audio.muted = !state.audio.muted;
-      }
-      updateAudioButton(button);
-      showControlStatus();
-    }
-
-  function loadUsbAudio(input, button) {
-      const files = Array.from(input.files || []);
-      if (files.length === 0 || !state.audio) return;
-
-      state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
-      state.audioFiles = files;
-      state.audioObjectUrls = files.map((file) => URL.createObjectURL(file));
-      state.audioFileIndex = 0;
-      state.audio.loop = false;
-      state.audio.src = state.audioObjectUrls[0];
+    if (state.audio.paused) {
+      state.playlistErrorAttempts = 0;
       state.audio.muted = false;
       playAudio();
-      updateAudioButton(button);
-      showControlStatus();
-      input.value = '';
+    } else {
+      state.audio.muted = !state.audio.muted;
     }
+    updateAudioButton(button);
+    showControlStatus();
+  }
+
+  function loadUsbAudio(input, button) {
+    const files = Array.from(input.files || []);
+    if (files.length === 0 || !state.audio) return;
+
+    state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+    state.audioObjectUrls = files.map((file) => URL.createObjectURL(file));
+    state.playlist = state.audioObjectUrls.slice();
+    state.playlistIndex = 0;
+    state.playlistErrorAttempts = 0;
+    state.audio.loop = state.playlist.length === 1;
+    state.audio.src = state.playlist[0];
+    state.audio.muted = false;
+    playAudio();
+    updateAudioButton(button);
+    showControlStatus();
+    input.value = '';
+  }
+
+  function advancePlaylistTrack() {
+    if (state.playlist.length < 2) return;
+
+    state.playlistIndex = (state.playlistIndex + 1) % state.playlist.length;
+    state.audio.src = state.playlist[state.playlistIndex];
+    playAudio();
+  }
+
+  function handleAudioError() {
+    if (state.playlist.length === 0) return;
+    if (state.playlistErrorAttempts >= state.playlist.length) {
+      state.audio.pause();
+      return;
+    }
+
+    const failedTrack = state.playlist[state.playlistIndex];
+    console.warn(`[Signage] Audio track failed, trying next: ${failedTrack}`);
+    state.playlistErrorAttempts += 1;
+    if (state.playlistErrorAttempts >= state.playlist.length) {
+      state.audio.pause();
+      return;
+    }
+    state.playlistIndex = (state.playlistIndex + 1) % state.playlist.length;
+    state.audio.src = state.playlist[state.playlistIndex];
+    playAudio();
+  }
 
   function togglePause() {
-      state.isPaused = !state.isPaused;
-      if (state.isPaused) {
-        if (state.timerId !== null) {
-          window.clearTimeout(state.timerId);
-          state.timerId = null;
-        }
-      } else {
-        scheduleNextSlide();
+    state.isPaused = !state.isPaused;
+    if (state.isPaused) {
+      if (state.timerId !== null) {
+        window.clearTimeout(state.timerId);
+        state.timerId = null;
       }
-      showControlStatus();
+    } else {
+      scheduleNextSlide();
     }
+    showControlStatus();
+  }
 
   async function toggleFullscreen() {
-      try {
-        if (document.fullscreenElement) {
-          await document.exitFullscreen();
-        } else if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        }
-      } catch (err) {
-        console.warn('[Signage] Fullscreen toggle failed:', err);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
       }
-      showControlStatus();
+    } catch (err) {
+      console.warn('[Signage] Fullscreen toggle failed:', err);
     }
+    showControlStatus();
+  }
 
   function initControls() {
-      if (!dom.viewport) return;
+    if (!dom.viewport) return;
 
-      const status = document.createElement('div');
-      status.id = 'control-status';
-      status.className = 'control-status';
-      status.setAttribute('role', 'status');
-      status.setAttribute('aria-live', 'polite');
-      dom.viewport.appendChild(status);
+    const status = document.createElement('div');
+    status.id = 'control-status';
+    status.className = 'control-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    dom.viewport.appendChild(status);
 
-      const bar = document.createElement('div');
-      bar.className = 'audio-control-bar';
-      bar.setAttribute('aria-label', 'Audio controls');
+    const bar = document.createElement('div');
+    bar.className = 'audio-control-bar';
+    bar.setAttribute('aria-label', 'Audio controls');
 
-      const audioButton = document.createElement('button');
-      audioButton.type = 'button';
-      audioButton.textContent = 'Play Audio';
-      audioButton.addEventListener('click', () => toggleAudio(audioButton));
+    const audioButton = document.createElement('button');
+    audioButton.type = 'button';
+    audioButton.textContent = 'Play Audio';
+    audioButton.addEventListener('click', () => toggleAudio(audioButton));
 
-      const usbButton = document.createElement('button');
-      usbButton.type = 'button';
-      usbButton.textContent = 'تشغيل صوت من الفلاشة';
+    const usbButton = document.createElement('button');
+    usbButton.type = 'button';
+    usbButton.textContent = 'تشغيل صوت من الفلاشة';
 
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'audio/*';
-      fileInput.multiple = true;
-      fileInput.className = 'audio-file-input';
-      fileInput.addEventListener('change', () => loadUsbAudio(fileInput, audioButton));
-      usbButton.addEventListener('click', () => {
-        fileInput.click();
-        showControlStatus();
-      });
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'audio/*';
+    fileInput.multiple = true;
+    fileInput.className = 'audio-file-input';
+    fileInput.addEventListener('change', () => loadUsbAudio(fileInput, audioButton));
+    usbButton.addEventListener('click', () => {
+      fileInput.click();
+      showControlStatus();
+    });
 
-      bar.appendChild(audioButton);
-      bar.appendChild(usbButton);
-      bar.appendChild(fileInput);
-      bar.addEventListener('click', (event) => event.stopPropagation());
-      dom.viewport.appendChild(bar);
+    bar.appendChild(audioButton);
+    bar.appendChild(usbButton);
+    bar.appendChild(fileInput);
+    bar.addEventListener('click', (event) => event.stopPropagation());
+    dom.viewport.appendChild(bar);
 
-      state.audio = new Audio();
-      state.audio.preload = 'auto';
-      state.audio.loop = true;
-      if (state.config.backgroundAudio) {
-        state.audio.src = state.config.backgroundAudio;
+    state.audio = new Audio();
+    state.audio.preload = 'auto';
+    state.audio.loop = state.playlist.length === 1;
+    state.audio.addEventListener('ended', () => {
+      if (state.playlist.length < 2) return;
+      state.playlistErrorAttempts = 0;
+      advancePlaylistTrack();
+    });
+    state.audio.addEventListener('error', handleAudioError);
+    state.audio.addEventListener('play', () => updateAudioButton(audioButton));
+    state.audio.addEventListener('pause', () => updateAudioButton(audioButton));
+    state.audio.addEventListener('volumechange', () => updateAudioButton(audioButton));
+    if (state.playlist.length > 0) {
+      state.audio.src = state.playlist[state.playlistIndex];
+    }
+    updateAudioButton(audioButton);
+
+    dom.viewport.addEventListener('click', (event) => {
+      const bounds = dom.viewport.getBoundingClientRect();
+      const relativeX = (event.clientX - bounds.left) / bounds.width;
+      if (relativeX < 0.25) {
+        navigateSlides(-1);
+      } else if (relativeX > 0.75) {
+        navigateSlides(1);
+      } else {
+        togglePause();
       }
-      state.audio.addEventListener('ended', () => {
-        if (state.audioFiles.length === 0) return;
-        state.audioFileIndex = (state.audioFileIndex + 1) % state.audioObjectUrls.length;
-        state.audio.src = state.audioObjectUrls[state.audioFileIndex];
-        playAudio();
-      });
-      state.audio.addEventListener('play', () => updateAudioButton(audioButton));
-      state.audio.addEventListener('pause', () => updateAudioButton(audioButton));
-      state.audio.addEventListener('volumechange', () => updateAudioButton(audioButton));
-      updateAudioButton(audioButton);
+    });
+    dom.viewport.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      toggleFullscreen();
+    });
 
-      dom.viewport.addEventListener('click', (event) => {
-        const bounds = dom.viewport.getBoundingClientRect();
-        const relativeX = (event.clientX - bounds.left) / bounds.width;
-        if (relativeX < 0.25) {
-          navigateSlides(-1);
-        } else if (relativeX > 0.75) {
+    const onPointerActivity = () => revealAudioControls();
+    dom.viewport.addEventListener('pointermove', onPointerActivity);
+    dom.viewport.addEventListener('mousemove', onPointerActivity);
+    dom.viewport.addEventListener('pointerdown', onPointerActivity);
+
+    document.addEventListener('keydown', (event) => {
+      if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+      if (event.target && event.target.closest('.audio-control-bar')) return;
+      if (event.repeat) return;
+
+      switch (event.key) {
+        case 'ArrowRight':
+          event.preventDefault();
           navigateSlides(1);
-        } else {
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          navigateSlides(-1);
+          break;
+        case 'ArrowUp':
+        case 'm':
+        case 'M':
+          event.preventDefault();
+          toggleAudio(audioButton);
+          break;
+        case 'Enter':
+        case ' ':
+        case 'Space':
+        case 'Spacebar':
+          event.preventDefault();
           togglePause();
-        }
-      });
-      dom.viewport.addEventListener('dblclick', (event) => {
-        event.preventDefault();
-        toggleFullscreen();
-      });
+          break;
+        case 'f':
+        case 'F':
+          event.preventDefault();
+          toggleFullscreen();
+          break;
+      }
+    });
 
-      const onPointerActivity = () => revealAudioControls();
-      dom.viewport.addEventListener('pointermove', onPointerActivity);
-      dom.viewport.addEventListener('mousemove', onPointerActivity);
-      dom.viewport.addEventListener('pointerdown', onPointerActivity);
-
-      document.addEventListener('keydown', (event) => {
-        if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
-        if (event.target && event.target.closest('.audio-control-bar')) return;
-        if (event.repeat) return;
-
-        switch (event.key) {
-          case 'ArrowRight':
-            event.preventDefault();
-            navigateSlides(1);
-            break;
-          case 'ArrowLeft':
-            event.preventDefault();
-            navigateSlides(-1);
-            break;
-          case 'ArrowUp':
-          case 'm':
-          case 'M':
-            event.preventDefault();
-            toggleAudio(audioButton);
-            break;
-          case 'Enter':
-          case ' ':
-          case 'Space':
-          case 'Spacebar':
-            event.preventDefault();
-            togglePause();
-            break;
-          case 'f':
-          case 'F':
-            event.preventDefault();
-            toggleFullscreen();
-            break;
-        }
-      });
-
-      window.addEventListener('pagehide', () => {
-        state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
-      }, { once: true });
+    window.addEventListener('pagehide', () => {
+      state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+    }, { once: true });
   }
 
   /**
@@ -574,6 +602,11 @@
       const config = await loadConfig();
       state.config = config;
       state.slides = config.slides;
+      state.playlist = Array.isArray(config.backgroundAudio)
+        ? config.backgroundAudio.filter(src => typeof src === 'string')
+        : typeof config.backgroundAudio === 'string'
+          ? [config.backgroundAudio]
+          : [];
       initControls();
 
       const transitionMs = Number.isFinite(config.transitionDurationMs)
