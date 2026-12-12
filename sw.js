@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v10';
+const CACHE_VERSION = 'v11';
 const CACHE_NAME = `signage-cache-${CACHE_VERSION}`;
 
 const APP_SHELL_ASSETS = [
@@ -54,6 +54,9 @@ async function precacheMediaAssets() {
       const config = await configResponse.json();
       const rawUrls = [];
 
+      if (Array.isArray(config.slides)) {
+        rawUrls.push(...config.slides);
+      }
       if (config.backgroundVideo) {
         rawUrls.push(config.backgroundVideo);
       }
@@ -65,9 +68,6 @@ async function precacheMediaAssets() {
       const optionalAudioUrls = new Set(audioUrls);
       if (audioUrls.length > 0) {
         rawUrls.push(...audioUrls);
-      }
-      if (Array.isArray(config.slides)) {
-        rawUrls.push(...config.slides);
       }
 
       // Deduplicate asset URLs
@@ -199,30 +199,39 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
+  const cachePromise = caches.open(CACHE_NAME);
+  let cacheWritePromise = null;
+  const responsePromise = (async () => {
+    const cache = await cachePromise;
 
-      // Handle byte-range requests (e.g., looping <video>) from cache
-      if (request.headers.has('range')) {
-        const cachedFull = await cache.match(url.href, { ignoreVary: true });
-        if (cachedFull) {
-          return handleRangeRequest(request, cachedFull);
-        }
+    // Handle byte-range requests (e.g., looping <video>) from cache
+    if (request.headers.has('range')) {
+      const cachedFull = await cache.match(url.href, { ignoreVary: true });
+      if (cachedFull) {
+        return handleRangeRequest(request, cachedFull);
       }
+    }
 
-      // Aggressive Cache-First lookup
-      const cached = await cache.match(request);
-      if (cached) {
-        return cached;
-      }
+    // Aggressive Cache-First lookup
+    const cached = await cache.match(request);
+    if (cached) {
+      return cached;
+    }
 
-      // Network fallback for uncached assets, then store in cache
-      const networkResponse = await fetch(request);
-      if (networkResponse && networkResponse.ok && networkResponse.status === 200) {
-        await cache.put(request, networkResponse.clone());
-      }
-      return networkResponse;
-    })()
+    // Network fallback for uncached assets, then store in cache
+    const networkResponse = await fetch(request);
+    if (networkResponse && networkResponse.ok && networkResponse.status === 200) {
+      cacheWritePromise = cache.put(request, networkResponse.clone()).catch((err) => {
+        console.warn(`[SW] Failed to cache ${request.url}:`, err);
+      });
+    }
+    return networkResponse;
+  })();
+
+  event.respondWith(responsePromise);
+  event.waitUntil(
+    responsePromise.then(() => cacheWritePromise).catch((err) => {
+      console.warn(`[SW] Fetch failed for ${request.url}:`, err);
+    })
   );
 });
