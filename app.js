@@ -48,7 +48,6 @@
     controlsInitialized: false,
     backgroundVideoInitialized: false,
     audioNeedsGesture: false,
-    audioGestureEvent: null,
     audioInitialized: false
   };
 
@@ -129,29 +128,20 @@
     }
   }
 
-  function startAudioFromGesture(event) {
-    if (!state.audioNeedsGesture || !state.audio || state.playlist.length === 0) return;
+  function startAudioFromGesture() {
+    if (!state.audioNeedsGesture || !state.audio || state.playlist.length === 0) return false;
 
     state.audioNeedsGesture = false;
     state.audio.muted = false;
     if (!state.audio.src) {
       state.audio.src = state.playlist[state.playlistIndex];
     }
-    state.audioGestureEvent = event;
     playAudio();
-    window.setTimeout(() => {
-      if (state.audioGestureEvent === event) {
-        state.audioGestureEvent = null;
-      }
-    }, 0);
+    return true;
   }
 
-  function toggleAudio(button, event) {
+  function toggleAudio(button) {
     if (!state.audio) return;
-    if (event && state.audioGestureEvent === event) {
-      updateAudioButton(button);
-      return;
-    }
 
     if (state.audio.paused) {
       state.playlistErrorAttempts = 0;
@@ -273,7 +263,7 @@
     });
     const nextButton = createControlButton('التالي ▶', () => navigateSlides(1));
     const fullscreenButton = createControlButton('⛶ ملء الشاشة', toggleFullscreen);
-    const audioButton = createControlButton('Play Audio', (event) => toggleAudio(audioButton, event));
+    const audioButton = createControlButton('Play Audio', () => toggleAudio(audioButton));
 
     const usbButton = createControlButton('تشغيل صوت من الفلاشة', () => {
       fileInput.click();
@@ -337,21 +327,19 @@
     dom.viewport.addEventListener('pointerdown', onPointerActivity);
 
     document.addEventListener('click', (event) => {
-      if (state.audioGestureEvent && state.audioGestureEvent.type === 'keydown' && event.detail === 0) {
-        state.audioGestureEvent = event;
-        window.setTimeout(() => {
-          if (state.audioGestureEvent === event) {
-            state.audioGestureEvent = null;
-          }
-        }, 0);
-        return;
+      if (startAudioFromGesture()) {
+        event.preventDefault();
+        event.stopPropagation();
       }
-      startAudioFromGesture(event);
     }, true);
 
     document.addEventListener('keydown', (event) => {
       if (event.repeat) return;
-      startAudioFromGesture(event);
+      if (startAudioFromGesture()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
       if (event.target && event.target.closest('.audio-control-bar')) return;
 
@@ -368,7 +356,7 @@
         case 'm':
         case 'M':
           event.preventDefault();
-          toggleAudio(audioButton, event);
+          toggleAudio(audioButton);
           break;
         case 'Enter':
         case ' ':
