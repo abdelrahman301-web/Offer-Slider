@@ -9,7 +9,7 @@
 - يتجاوز الصور التي يتعذر تحميلها، ويعيد المحاولة عند تعذّر تحميل الوسائط.
 - يستخدم عامل خدمة لتخزين ملفات التطبيق والوسائط مؤقتًا ودعم التشغيل دون اتصال بعد تحميلها.
 - يفحص تحديث عامل الخدمة عند فتح التطبيق، ثم كل 6 ساعات أثناء تشغيل الصفحة.
-- يمكن تشغيل فيديو خلفية اختياري، وهو غير مفعّل افتراضيًا.
+- يمكن تشغيل فيديو خلفية وموسيقى خلفية اختياريين.
 
 ## محتويات المشروع
 
@@ -20,6 +20,7 @@
 - `sw.js` — التخزين المؤقت للملفات والوسائط ودعم طلبات أجزاء الفيديو.
 - `slideshow/` — صور الشرائح المستخدمة حاليًا.
 - `assets/` — مكان اختياري لفيديو الخلفية.
+- `audio/` — مكان اختياري لملف موسيقى الخلفية `bg.mp3`.
 - `.nojekyll` — يمنع GitHub Pages من معالجة الملفات باستخدام Jekyll.
 
 ## التشغيل محليًا
@@ -37,46 +38,18 @@ python -m http.server 8080
 ## إضافة الصور وتحديثها
 
 1. انسخ صور WebP الجديدة إلى `slideshow/`.
-2. افتح PowerShell في مجلد المشروع وشغّل الأمر التالي. سيعيد بناء قائمة الصور في `media-config.json` من جميع ملفات WebP الموجودة في المجلد، ويحافظ على مدد العرض والفيديو الاختياري، ويرفع إصدار ذاكرة التخزين المؤقت تلقائيًا:
+2. اسحب آخر التغييرات أولًا حتى يبقى ملف `CNAME` وإعدادات النشر محدثة، ثم شغّل مزامنة الوسائط قبل رفع التغييرات:
 
 ```powershell
-$configPath = '.\media-config.json'
-$swPath = '.\sw.js'
-$config = Get-Content -Raw $configPath | ConvertFrom-Json
-$slideFiles = @(Get-ChildItem -LiteralPath '.\slideshow' -File -Filter '*.webp' |
-  Sort-Object @{ Expression = {
-    if ($_.BaseName -match '\((\d+)\)$') { [int]$matches[1] }
-    elseif ($_.BaseName -match '^\d+$') { [int]$matches[0] }
-    else { [int]::MaxValue }
-  } }, Name)
-
-if ($slideFiles.Count -eq 0) {
-  throw 'لم يتم العثور على صور WebP في slideshow.'
-}
-
-$sw = Get-Content -Raw $swPath
-$versionMatch = [regex]::Match($sw, "const CACHE_VERSION = 'v(\d+)';")
-if (-not $versionMatch.Success) {
-  throw 'تعذر العثور على CACHE_VERSION في sw.js؛ لم يتم تحديث الملفات.'
-}
-
-$nextVersion = [int]$versionMatch.Groups[1].Value + 1
-$sw = [regex]::Replace(
-  $sw,
-  "const CACHE_VERSION = 'v\d+';",
-  "const CACHE_VERSION = 'v$nextVersion';",
-  1
-)
-$config.slides = @($slideFiles | ForEach-Object { './slideshow/' + $_.Name })
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText((Resolve-Path $configPath), ($config | ConvertTo-Json -Depth 10), $utf8NoBom)
-[System.IO.File]::WriteAllText((Resolve-Path $swPath), $sw, $utf8NoBom)
-
-Write-Output "تم تحديث الإعدادات إلى $($slideFiles.Count) صورة، وإصدار ذاكرة التخزين المؤقت إلى v$nextVersion."
+git pull
+node sync.js
+git add media-config.json sw.js slideshow/
+git commit -m "Update slideshow media"
+git push
 ```
 
-3. ارفع التغييرات (`media-config.json` و`sw.js` والصور) إلى GitHub.
-4. اترك صفحة العرض مفتوحة ومتّصلة بالإنترنت. سيكتشف المتصفح إصدار عامل الخدمة الجديد في الفحص التالي، بحد أقصى 6 ساعات أثناء نشاط الصفحة. عند تفعيل عامل الخدمة الجديد، يعيد التطبيق تحميل الصفحة تلقائيًا لتطبيق الإصدار الجديد.
+يعيد `node sync.js` بناء قائمة الصور بترتيب طبيعي ويحافظ على الإعدادات الحالية، ويرفع إصدار ذاكرة التخزين المؤقت تلقائيًا.
+3. اترك صفحة العرض مفتوحة ومتّصلة بالإنترنت. سيكتشف المتصفح إصدار عامل الخدمة الجديد في الفحص التالي، بحد أقصى 6 ساعات أثناء نشاط الصفحة. عند تفعيل عامل الخدمة الجديد، يعيد التطبيق تحميل الصفحة تلقائيًا لتطبيق الإصدار الجديد.
 
 الفحص الدوري يعمل ما دامت صفحة العرض مفتوحة؛ قد يؤجله المتصفح إذا كانت الصفحة متوقفة أو الجهاز غير متصل. لذلك لا تعتمد على الفحص الدوري لتفعيل التحديث فورًا.
 
@@ -88,6 +61,7 @@ Write-Output "تم تحديث الإعدادات إلى $($slideFiles.Count) ص�
 - `slideDurationMs` — مدة عرض كل صورة بالمللي ثانية.
 - `transitionDurationMs` — مدة الانتقال بين الصور بالمللي ثانية.
 - `backgroundVideo` — مسار اختياري لفيديو خلفية، مثل `./assets/bg.mp4`. اترك الخاصية محذوفة لتعطيل الفيديو.
+- `backgroundAudio` — مسار اختياري للموسيقى الخلفية، مثل `./audio/bg.mp3`. يمكن اختيار ملفات موسيقى محلية من شريط التحكم أيضًا.
 
 عند تعديل ملفات التطبيق أو الإعدادات يدويًا، ارفع `CACHE_VERSION` في `sw.js` قبل النشر حتى لا تُقدّم الأجهزة ملفات قديمة من الذاكرة المؤقتة.
 

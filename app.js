@@ -19,6 +19,7 @@
   const SW_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
   const dom = {
+    viewport: document.querySelector('.kiosk-viewport'),
     video: document.getElementById('bg-video'),
     slideA: document.getElementById('slide-a'),
     slideB: document.getElementById('slide-b'),
@@ -33,7 +34,15 @@
     activeBuffer: 'a',
     timerId: null,
     videoRetryId: null,
-    isTransitioning: false
+    statusTimeoutId: null,
+    controlsTimeoutId: null,
+    isTransitioning: false,
+    isNavigating: false,
+    isPaused: false,
+    audio: null,
+    audioFiles: [],
+    audioFileIndex: 0,
+    audioObjectUrls: []
   };
 
   /**
@@ -53,6 +62,228 @@
     if (dom.loaderText) {
       dom.loaderText.textContent = text;
     }
+  }
+
+  function showControlStatus(index = state.currentIndex) {
+      const pill = document.getElementById('control-status');
+      if (!pill) return;
+
+      const current = Math.max(0, index) + 1;
+      const icon = state.isPaused ? '▶' : '⏸';
+      pill.textContent = `${icon} ${current} / ${state.slides.length}`;
+      pill.classList.add('is-visible');
+      if (state.statusTimeoutId !== null) {
+        window.clearTimeout(state.statusTimeoutId);
+      }
+      state.statusTimeoutId = window.setTimeout(() => {
+        pill.classList.remove('is-visible');
+        state.statusTimeoutId = null;
+      }, 1800);
+    }
+
+  function revealAudioControls() {
+      document.documentElement.classList.add('controls-visible');
+      if (state.controlsTimeoutId !== null) {
+        window.clearTimeout(state.controlsTimeoutId);
+      }
+      state.controlsTimeoutId = window.setTimeout(() => {
+        document.documentElement.classList.remove('controls-visible');
+        state.controlsTimeoutId = null;
+      }, 3000);
+    }
+
+  function updateAudioButton(button) {
+      if (!state.audio || !state.audio.src) {
+        button.textContent = 'Play Audio';
+      } else if (state.audio.paused) {
+        button.textContent = 'Play Audio';
+      } else {
+        button.textContent = state.audio.muted ? 'Unmute Audio' : 'Mute Audio';
+      }
+    }
+
+  function playAudio() {
+      if (!state.audio) return;
+      const promise = state.audio.play();
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch((err) => {
+          console.warn('[Signage] Audio playback failed:', err);
+        });
+      }
+    }
+
+  function toggleAudio(button) {
+      if (!state.audio) return;
+
+      if (state.audio.paused) {
+        state.audio.muted = false;
+        playAudio();
+      } else {
+        state.audio.muted = !state.audio.muted;
+      }
+      updateAudioButton(button);
+      showControlStatus();
+    }
+
+  function loadUsbAudio(input, button) {
+      const files = Array.from(input.files || []);
+      if (files.length === 0 || !state.audio) return;
+
+      state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+      state.audioFiles = files;
+      state.audioObjectUrls = files.map((file) => URL.createObjectURL(file));
+      state.audioFileIndex = 0;
+      state.audio.loop = false;
+      state.audio.src = state.audioObjectUrls[0];
+      state.audio.muted = false;
+      playAudio();
+      updateAudioButton(button);
+      showControlStatus();
+      input.value = '';
+    }
+
+  function togglePause() {
+      state.isPaused = !state.isPaused;
+      if (state.isPaused) {
+        if (state.timerId !== null) {
+          window.clearTimeout(state.timerId);
+          state.timerId = null;
+        }
+      } else {
+        scheduleNextSlide();
+      }
+      showControlStatus();
+    }
+
+  async function toggleFullscreen() {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch (err) {
+        console.warn('[Signage] Fullscreen toggle failed:', err);
+      }
+      showControlStatus();
+    }
+
+  function initControls() {
+      if (!dom.viewport) return;
+
+      const status = document.createElement('div');
+      status.id = 'control-status';
+      status.className = 'control-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      dom.viewport.appendChild(status);
+
+      const bar = document.createElement('div');
+      bar.className = 'audio-control-bar';
+      bar.setAttribute('aria-label', 'Audio controls');
+
+      const audioButton = document.createElement('button');
+      audioButton.type = 'button';
+      audioButton.textContent = 'Play Audio';
+      audioButton.addEventListener('click', () => toggleAudio(audioButton));
+
+      const usbButton = document.createElement('button');
+      usbButton.type = 'button';
+      usbButton.textContent = 'تشغيل صوت من الفلاشة';
+
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'audio/*';
+      fileInput.multiple = true;
+      fileInput.className = 'audio-file-input';
+      fileInput.addEventListener('change', () => loadUsbAudio(fileInput, audioButton));
+      usbButton.addEventListener('click', () => {
+        fileInput.click();
+        showControlStatus();
+      });
+
+      bar.appendChild(audioButton);
+      bar.appendChild(usbButton);
+      bar.appendChild(fileInput);
+      bar.addEventListener('click', (event) => event.stopPropagation());
+      dom.viewport.appendChild(bar);
+
+      state.audio = new Audio();
+      state.audio.preload = 'auto';
+      state.audio.loop = true;
+      if (state.config.backgroundAudio) {
+        state.audio.src = state.config.backgroundAudio;
+      }
+      state.audio.addEventListener('ended', () => {
+        if (state.audioFiles.length === 0) return;
+        state.audioFileIndex = (state.audioFileIndex + 1) % state.audioObjectUrls.length;
+        state.audio.src = state.audioObjectUrls[state.audioFileIndex];
+        playAudio();
+      });
+      state.audio.addEventListener('play', () => updateAudioButton(audioButton));
+      state.audio.addEventListener('pause', () => updateAudioButton(audioButton));
+      state.audio.addEventListener('volumechange', () => updateAudioButton(audioButton));
+      updateAudioButton(audioButton);
+
+      dom.viewport.addEventListener('click', (event) => {
+        const bounds = dom.viewport.getBoundingClientRect();
+        const relativeX = (event.clientX - bounds.left) / bounds.width;
+        if (relativeX < 0.25) {
+          navigateSlides(-1);
+        } else if (relativeX > 0.75) {
+          navigateSlides(1);
+        } else {
+          togglePause();
+        }
+      });
+      dom.viewport.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        toggleFullscreen();
+      });
+
+      const onPointerActivity = () => revealAudioControls();
+      dom.viewport.addEventListener('pointermove', onPointerActivity);
+      dom.viewport.addEventListener('mousemove', onPointerActivity);
+      dom.viewport.addEventListener('pointerdown', onPointerActivity);
+
+      document.addEventListener('keydown', (event) => {
+        if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+        if (event.target && event.target.closest('.audio-control-bar')) return;
+        if (event.repeat) return;
+
+        switch (event.key) {
+          case 'ArrowRight':
+            event.preventDefault();
+            navigateSlides(1);
+            break;
+          case 'ArrowLeft':
+            event.preventDefault();
+            navigateSlides(-1);
+            break;
+          case 'ArrowUp':
+          case 'm':
+          case 'M':
+            event.preventDefault();
+            toggleAudio(audioButton);
+            break;
+          case 'Enter':
+          case ' ':
+          case 'Space':
+          case 'Spacebar':
+            event.preventDefault();
+            togglePause();
+            break;
+          case 'f':
+          case 'F':
+            event.preventDefault();
+            toggleFullscreen();
+            break;
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        state.audioObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+      }, { once: true });
   }
 
   /**
@@ -215,12 +446,12 @@
    * @param {number} startIndex
    * @returns {Promise<{ index: number, src: string } | null>}
    */
-  async function findNextValidSlide(startIndex) {
+  async function findNextValidSlide(startIndex, direction = 1) {
     const total = state.slides.length;
     if (total === 0) return null;
 
     for (let offset = 1; offset <= total; offset++) {
-      const candidateIndex = (startIndex + offset) % total;
+      const candidateIndex = (startIndex + offset * direction + total) % total;
       const candidateSrc = state.slides[candidateIndex];
       try {
         await preloadAndDecode(candidateSrc);
@@ -239,6 +470,7 @@
    * @param {number} nextIndex
    */
   function crossfadeToSlide(nextSrc, nextIndex) {
+    if (state.isTransitioning) return;
     const isFirstSlide = state.currentIndex === -1;
     const outgoing = state.activeBuffer === 'a' ? dom.slideA : dom.slideB;
     const incoming = state.activeBuffer === 'a' ? dom.slideB : dom.slideA;
@@ -279,6 +511,10 @@
           state.activeBuffer = state.activeBuffer === 'a' ? 'b' : 'a';
           state.currentIndex = nextIndex;
           state.isTransitioning = false;
+          const statusPill = document.getElementById('control-status');
+          if (statusPill && statusPill.classList.contains('is-visible')) {
+            showControlStatus(nextIndex);
+          }
           scheduleNextSlide();
         }, transitionMs + 50);
       });
@@ -289,22 +525,43 @@
    * Schedule the next slide transition after `slideDurationMs`.
    */
   function scheduleNextSlide() {
+    if (state.isPaused || state.isTransitioning || state.isNavigating) return;
     if (state.timerId !== null) {
       window.clearTimeout(state.timerId);
     }
 
     const slideDurationMs = state.config.slideDurationMs || 8000;
 
-    state.timerId = window.setTimeout(async () => {
-      const next = await findNextValidSlide(state.currentIndex);
-      if (next) {
-        crossfadeToSlide(next.src, next.index);
-      } else {
-        // All slides failed; retry after delay so signage never permanently freezes
-        console.warn('[Signage] All slides failed to load; retrying...');
-        window.setTimeout(scheduleNextSlide, RETRY_DELAY_MS);
-      }
+    state.timerId = window.setTimeout(() => {
+      state.timerId = null;
+      navigateSlides(1);
     }, slideDurationMs);
+  }
+
+  async function navigateSlides(direction) {
+    if (
+      state.currentIndex < 0 ||
+      state.isTransitioning ||
+      state.isNavigating
+    ) {
+      return;
+    }
+
+    if (state.timerId !== null) {
+      window.clearTimeout(state.timerId);
+      state.timerId = null;
+    }
+
+    state.isNavigating = true;
+    const next = await findNextValidSlide(state.currentIndex, direction);
+    state.isNavigating = false;
+    if (next) {
+      crossfadeToSlide(next.src, next.index);
+      showControlStatus(next.index);
+    } else {
+      console.warn('[Signage] All slides failed to load; retrying...');
+      window.setTimeout(scheduleNextSlide, RETRY_DELAY_MS);
+    }
   }
 
   /**
@@ -317,6 +574,7 @@
       const config = await loadConfig();
       state.config = config;
       state.slides = config.slides;
+      initControls();
 
       const transitionMs = Number.isFinite(config.transitionDurationMs)
         ? config.transitionDurationMs

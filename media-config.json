@@ -1,6 +1,7 @@
-﻿{
+{
   "slideDurationMs": 8000,
   "transitionDurationMs": 800,
+  "backgroundAudio": "./audio/bg.mp3",
   "slides": [
     "./slideshow/1 (1).webp",
     "./slideshow/1 (2).webp",
