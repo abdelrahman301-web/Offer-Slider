@@ -208,16 +208,34 @@
 
     const bar = document.createElement('div');
     bar.className = 'audio-control-bar';
-    bar.setAttribute('aria-label', 'Audio controls');
+    bar.setAttribute('aria-label', 'Slideshow and audio controls');
 
-    const audioButton = document.createElement('button');
-    audioButton.type = 'button';
-    audioButton.textContent = 'Play Audio';
-    audioButton.addEventListener('click', () => toggleAudio(audioButton));
+    const createControlButton = (label, onClick) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        revealAudioControls();
+        onClick();
+      });
+      return button;
+    };
 
-    const usbButton = document.createElement('button');
-    usbButton.type = 'button';
-    usbButton.textContent = 'تشغيل صوت من الفلاشة';
+    const previousButton = createControlButton('◀ السابق', () => navigateSlides(-1));
+    let pauseButton;
+    pauseButton = createControlButton('⏸ إيقاف', () => {
+      togglePause();
+      pauseButton.textContent = state.isPaused ? '▶ استكمال' : '⏸ إيقاف';
+    });
+    const nextButton = createControlButton('التالي ▶', () => navigateSlides(1));
+    const fullscreenButton = createControlButton('⛶ ملء الشاشة', toggleFullscreen);
+    const audioButton = createControlButton('Play Audio', () => toggleAudio(audioButton));
+
+    const usbButton = createControlButton('تشغيل صوت من الفلاشة', () => {
+      fileInput.click();
+      showControlStatus();
+    });
 
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
@@ -225,15 +243,16 @@
     fileInput.multiple = true;
     fileInput.className = 'audio-file-input';
     fileInput.addEventListener('change', () => loadUsbAudio(fileInput, audioButton));
-    usbButton.addEventListener('click', () => {
-      fileInput.click();
-      showControlStatus();
-    });
 
+    bar.appendChild(previousButton);
+    bar.appendChild(pauseButton);
+    bar.appendChild(nextButton);
+    bar.appendChild(fullscreenButton);
     bar.appendChild(audioButton);
     bar.appendChild(usbButton);
     bar.appendChild(fileInput);
     bar.addEventListener('click', (event) => event.stopPropagation());
+    bar.addEventListener('dblclick', (event) => event.stopPropagation());
     dom.viewport.appendChild(bar);
 
     state.audio = new Audio();
