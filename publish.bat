@@ -20,14 +20,26 @@ if errorlevel 1 (
 
 echo [3/4] جاري تجهيز التعديلات...
 git add slideshow/ audio/ media-config.json sw.js
-git diff --cached --quiet
-if %errorlevel% equ 0 (
-    echo لا توجد تغييرات جديدة لرفعها.
+if errorlevel 1 (
+    echo [خطأ] فشل تجهيز الملفات للنشر.
     pause
-    exit /b 0
+    exit /b 1
 )
 
-git commit -m "Update slideshow and audio media"
+git diff --cached --quiet
+if errorlevel 2 (
+    echo [خطأ] تعذر فحص التغييرات المجهزة.
+    pause
+    exit /b 1
+)
+if errorlevel 1 (
+    git commit -m "Update slideshow and audio media"
+    if errorlevel 1 (
+        echo [خطأ] فشل إنشاء الحفظ في Git.
+        pause
+        exit /b 1
+    )
+)
 
 echo [4/4] جاري الرفع والنشر على GitHub...
 git push origin main

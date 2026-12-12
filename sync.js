@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const slidesDir = path.join(__dirname, 'slideshow');
 const audioDir = path.join(__dirname, 'audio');
@@ -25,19 +26,67 @@ const audioFiles = fs.existsSync(audioDir)
 
 const configText = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
 const config = JSON.parse(configText);
-config.slides = files.map(f => `./slideshow/${f}`);
-config.backgroundAudio = audioFiles.map(file => `./audio/${file}`);
+
+function hashFile(filePath) {
+  return crypto.createHash('sha256')
+    .update(fs.readFileSync(filePath))
+    .digest('hex')
+    .slice(0, 8);
+}
+
+function hashUrl(url, filePath) {
+  const cleanUrl = url.split(/[?#]/)[0];
+  return `${cleanUrl}?v=${hashFile(filePath)}`;
+}
+
+function localMediaPath(url) {
+  const relativePath = decodeURIComponent(url.split(/[?#]/)[0]).replace(/^\.\//, '');
+  const filePath = path.resolve(__dirname, relativePath);
+  const rootPath = `${path.resolve(__dirname)}${path.sep}`;
+  if (!filePath.startsWith(rootPath) || !fs.existsSync(filePath)) {
+    throw new Error(`تعذر العثور على ملف الوسائط: ${url}`);
+  }
+  return filePath;
+}
+
+config.slides = files.map(file => {
+  const url = `./slideshow/${file}`;
+  return hashUrl(url, path.join(slidesDir, file));
+});
+config.backgroundAudio = audioFiles.map(file => {
+  const url = `./audio/${file}`;
+  return hashUrl(url, path.join(audioDir, file));
+});
+if (typeof config.backgroundVideo === 'string' && config.backgroundVideo) {
+  config.backgroundVideo = hashUrl(
+    config.backgroundVideo,
+    localMediaPath(config.backgroundVideo)
+  );
+}
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
 
 let sw = fs.readFileSync(swPath, 'utf8').replace(/^\uFEFF/, '');
-const match = sw.match(/const CACHE_VERSION = 'v(\d+)';/);
-if (!match) {
+if (!/const CACHE_VERSION = '[^']+';/.test(sw)) {
   console.error('تعذر العثور على CACHE_VERSION في sw.js');
   process.exit(1);
 }
 
-const nextVersion = parseInt(match[1], 10) + 1;
-sw = sw.replace(/const CACHE_VERSION = 'v\d+';/, `const CACHE_VERSION = 'v${nextVersion}';`);
+const shellFiles = ['index.html', 'style.css', 'app.js', 'media-config.json', 'sw.js'];
+const shellHashInput = shellFiles.map(file => {
+  let contents = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  if (file === 'sw.js') {
+    contents = contents.replace(
+      /const CACHE_VERSION = '[^']+';/,
+      "const CACHE_VERSION = '__CACHE_VERSION__';"
+    );
+  }
+  return `${file}\n${contents}`;
+}).join('\n');
+const cacheVersion = crypto.createHash('sha256')
+  .update(shellHashInput)
+  .digest('hex')
+  .slice(0, 12);
+sw = sw.replace(/const CACHE_VERSION = '[^']+';/, `const CACHE_VERSION = '${cacheVersion}';`);
 fs.writeFileSync(swPath, sw, 'utf8');
 
-console.log(`تم تحديث القائمة إلى ${files.length} صورة و${audioFiles.length} مسار صوت، ورفع الكاش إلى v${nextVersion}`);
+console.log(`تم تحديث القائمة إلى ${files.length} صورة و${audioFiles.length} مسار صوت، وتحديث إصدار الكاش إلى ${cacheVersion}`);

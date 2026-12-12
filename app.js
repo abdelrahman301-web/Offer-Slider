@@ -43,7 +43,13 @@
     playlist: [],
     playlistIndex: 0,
     playlistErrorAttempts: 0,
-    audioObjectUrls: []
+    audioObjectUrls: [],
+    serviceWorkerRegistrationStarted: false,
+    controlsInitialized: false,
+    backgroundVideoInitialized: false,
+    audioNeedsGesture: false,
+    audioGestureEvent: null,
+    audioInitialized: false
   };
 
   /**
@@ -103,16 +109,49 @@
 
   function playAudio() {
     if (!state.audio) return;
-    const promise = state.audio.play();
-    if (promise && typeof promise.catch === 'function') {
-      promise.catch((err) => {
-        console.warn('[Signage] Audio playback failed:', err);
-      });
+    try {
+      const promise = state.audio.play();
+      if (promise && typeof promise.then === 'function') {
+        promise.then(() => {
+          state.audioNeedsGesture = false;
+        }).catch((err) => {
+          if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+            state.audioNeedsGesture = true;
+          }
+          console.warn('[Signage] Audio playback failed:', err);
+        });
+      }
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        state.audioNeedsGesture = true;
+      }
+      console.warn('[Signage] Audio playback failed:', err);
     }
   }
 
-  function toggleAudio(button) {
+  function startAudioFromGesture(event) {
+    if (!state.audioNeedsGesture || !state.audio || state.playlist.length === 0) return;
+
+    state.audioNeedsGesture = false;
+    state.audio.muted = false;
+    if (!state.audio.src) {
+      state.audio.src = state.playlist[state.playlistIndex];
+    }
+    state.audioGestureEvent = event;
+    playAudio();
+    window.setTimeout(() => {
+      if (state.audioGestureEvent === event) {
+        state.audioGestureEvent = null;
+      }
+    }, 0);
+  }
+
+  function toggleAudio(button, event) {
     if (!state.audio) return;
+    if (event && state.audioGestureEvent === event) {
+      updateAudioButton(button);
+      return;
+    }
 
     if (state.audio.paused) {
       state.playlistErrorAttempts = 0;
@@ -200,7 +239,8 @@
   }
 
   function initControls() {
-    if (!dom.viewport) return;
+    if (!dom.viewport || state.controlsInitialized) return;
+    state.controlsInitialized = true;
 
     const status = document.createElement('div');
     status.id = 'control-status';
@@ -220,7 +260,7 @@
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         revealAudioControls();
-        onClick();
+        onClick(event);
       });
       return button;
     };
@@ -233,7 +273,7 @@
     });
     const nextButton = createControlButton('التالي ▶', () => navigateSlides(1));
     const fullscreenButton = createControlButton('⛶ ملء الشاشة', toggleFullscreen);
-    const audioButton = createControlButton('Play Audio', () => toggleAudio(audioButton));
+    const audioButton = createControlButton('Play Audio', (event) => toggleAudio(audioButton, event));
 
     const usbButton = createControlButton('تشغيل صوت من الفلاشة', () => {
       fileInput.click();
@@ -267,7 +307,10 @@
       advancePlaylistTrack();
     });
     state.audio.addEventListener('error', handleAudioError);
-    state.audio.addEventListener('play', () => updateAudioButton(audioButton));
+    state.audio.addEventListener('play', () => {
+      state.audioNeedsGesture = false;
+      updateAudioButton(audioButton);
+    });
     state.audio.addEventListener('pause', () => updateAudioButton(audioButton));
     state.audio.addEventListener('volumechange', () => updateAudioButton(audioButton));
     updateAudioButton(audioButton);
@@ -293,10 +336,24 @@
     dom.viewport.addEventListener('mousemove', onPointerActivity);
     dom.viewport.addEventListener('pointerdown', onPointerActivity);
 
+    document.addEventListener('click', (event) => {
+      if (state.audioGestureEvent && state.audioGestureEvent.type === 'keydown' && event.detail === 0) {
+        state.audioGestureEvent = event;
+        window.setTimeout(() => {
+          if (state.audioGestureEvent === event) {
+            state.audioGestureEvent = null;
+          }
+        }, 0);
+        return;
+      }
+      startAudioFromGesture(event);
+    }, true);
+
     document.addEventListener('keydown', (event) => {
+      if (event.repeat) return;
+      startAudioFromGesture(event);
       if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
       if (event.target && event.target.closest('.audio-control-bar')) return;
-      if (event.repeat) return;
 
       switch (event.key) {
         case 'ArrowRight':
@@ -311,7 +368,7 @@
         case 'm':
         case 'M':
           event.preventDefault();
-          toggleAudio(audioButton);
+          toggleAudio(audioButton, event);
           break;
         case 'Enter':
         case ' ':
@@ -367,9 +424,8 @@
     navigator.serviceWorker
       .register(SW_URL, { scope: './' })
       .then((registration) => {
-        const sw = registration.active || registration.waiting || registration.installing;
-        if (sw) {
-          sw.postMessage({ type: 'PRECACHE_MEDIA' });
+        if (!registration.installing && !registration.waiting && registration.active) {
+          registration.active.postMessage({ type: 'PRECACHE_MEDIA' });
         }
 
         const checkForUpdates = () => {
@@ -380,11 +436,6 @@
 
         checkForUpdates();
         window.setInterval(checkForUpdates, SW_UPDATE_CHECK_INTERVAL_MS);
-
-        // If already controlled and SW doesn't emit progress (already cached), hide loader gracefully
-        if (navigator.serviceWorker.controller) {
-          window.setTimeout(hideLoader, 2000);
-        }
       })
       .catch((err) => {
         console.warn('[Signage] Service Worker registration failed:', err);
@@ -413,7 +464,8 @@
    * @param {string} videoSrc
    */
   function initBackgroundVideo(videoSrc) {
-    if (!dom.video || !videoSrc) return;
+    if (!dom.video || !videoSrc || state.backgroundVideoInitialized) return;
+    state.backgroundVideoInitialized = true;
 
     const video = dom.video;
     video.muted = true;
@@ -615,29 +667,41 @@
    * Bootstrap the digital signage application.
    */
   async function init() {
-    registerServiceWorker();
+    if (!state.serviceWorkerRegistrationStarted) {
+      state.serviceWorkerRegistrationStarted = true;
+      registerServiceWorker();
+    }
 
     try {
-      const config = await loadConfig();
-      state.config = config;
-      state.slides = config.slides;
-      state.playlist = Array.isArray(config.backgroundAudio)
-        ? config.backgroundAudio.filter(src => typeof src === 'string')
-        : typeof config.backgroundAudio === 'string'
-          ? [config.backgroundAudio]
-          : [];
-      initControls();
+      if (!state.config) {
+        const config = await loadConfig();
+        state.config = config;
+        state.slides = config.slides;
+        state.playlist = Array.isArray(config.backgroundAudio)
+          ? config.backgroundAudio.filter(src => typeof src === 'string')
+          : typeof config.backgroundAudio === 'string'
+            ? [config.backgroundAudio]
+            : [];
+        initControls();
 
-      const transitionMs = Number.isFinite(config.transitionDurationMs)
-        ? config.transitionDurationMs
-        : 800;
-      document.documentElement.style.setProperty(
-        '--transition-duration',
-        `${transitionMs}ms`
-      );
+        const transitionMs = Number.isFinite(config.transitionDurationMs)
+          ? config.transitionDurationMs
+          : 800;
+        document.documentElement.style.setProperty(
+          '--transition-duration',
+          `${transitionMs}ms`
+        );
 
-      if (config.backgroundVideo) {
-        initBackgroundVideo(config.backgroundVideo);
+        if (config.backgroundVideo) {
+          initBackgroundVideo(config.backgroundVideo);
+        }
+
+        if (state.audio && state.playlist.length > 0 && !state.audioInitialized) {
+          state.audioInitialized = true;
+          state.audio.src = state.playlist[state.playlistIndex];
+          state.audioNeedsGesture = true;
+          playAudio();
+        }
       }
 
       if (state.slides.length > 0) {
