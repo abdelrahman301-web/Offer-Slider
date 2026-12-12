@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v12';
+const CACHE_VERSION = 'v13';
 const CACHE_NAME = `signage-cache-${CACHE_VERSION}`;
 
 const APP_SHELL_ASSETS = [

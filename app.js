@@ -117,6 +117,9 @@
     if (state.audio.paused) {
       state.playlistErrorAttempts = 0;
       state.audio.muted = false;
+      if (!state.audio.src && state.playlist.length > 0) {
+        state.audio.src = state.playlist[state.playlistIndex];
+      }
       playAudio();
     } else {
       state.audio.muted = !state.audio.muted;
@@ -267,9 +270,6 @@
     state.audio.addEventListener('play', () => updateAudioButton(audioButton));
     state.audio.addEventListener('pause', () => updateAudioButton(audioButton));
     state.audio.addEventListener('volumechange', () => updateAudioButton(audioButton));
-    if (state.playlist.length > 0) {
-      state.audio.src = state.playlist[state.playlistIndex];
-    }
     updateAudioButton(audioButton);
 
     dom.viewport.addEventListener('click', (event) => {
