@@ -48,8 +48,32 @@
     controlsInitialized: false,
     backgroundVideoInitialized: false,
     audioNeedsGesture: false,
-    audioInitialized: false
+    audioInitialized: false,
+    shuffle: loadShufflePref(),
+    shuffleBag: [],
+    history: [],
+    historyPos: -1,
+    rainInitialized: false
   };
+
+  const SHUFFLE_PREF_KEY = 'signage.shuffle';
+  const MAX_HISTORY = 60;
+
+  function loadShufflePref() {
+    try {
+      return window.localStorage.getItem('signage.shuffle') === '1';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function saveShufflePref(value) {
+    try {
+      window.localStorage.setItem(SHUFFLE_PREF_KEY, value ? '1' : '0');
+    } catch (err) {
+      /* storage unavailable (private mode / restricted TV browser) */
+    }
+  }
 
   /**
    * Hide the minimal non-blocking cache indicator.
@@ -76,7 +100,7 @@
 
     const current = Math.max(0, index) + 1;
     const icon = state.isPaused ? '▶' : '⏸';
-    pill.textContent = `${icon} ${current} / ${state.slides.length}`;
+    pill.textContent = `${icon} ${current} / ${state.slides.length}${state.shuffle ? ' 🔀' : ''}`;
     pill.classList.add('is-visible');
     if (state.statusTimeoutId !== null) {
       window.clearTimeout(state.statusTimeoutId);
@@ -202,6 +226,89 @@
     playAudio();
   }
 
+  function updateShuffleButton(button) {
+    button.textContent = state.shuffle ? '🔀 عشوائي: تشغيل' : '🔀 عشوائي: إيقاف';
+    button.setAttribute('aria-pressed', state.shuffle ? 'true' : 'false');
+  }
+
+  function toggleShuffle(button) {
+    state.shuffle = !state.shuffle;
+    saveShufflePref(state.shuffle);
+    state.shuffleBag = [];
+    state.history = state.currentIndex >= 0 ? [state.currentIndex] : [];
+    state.historyPos = state.currentIndex >= 0 ? 0 : -1;
+    if (button) updateShuffleButton(button);
+    showControlStatus();
+  }
+
+  function refillShuffleBag(excludeIndex) {
+    const bag = [];
+    for (let i = 0; i < state.slides.length; i++) {
+      if (i !== excludeIndex) bag.push(i);
+    }
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = bag[i];
+      bag[i] = bag[j];
+      bag[j] = tmp;
+    }
+    state.shuffleBag = bag;
+  }
+
+  /**
+   * Shuffle-mode picker. Every slide is shown once per cycle (shuffle bag),
+   * and "previous / next" walk through the already-shown history.
+   */
+  async function findShuffledSlide(startIndex, direction) {
+    const total = state.slides.length;
+    const pos = state.historyPos;
+
+    const historyTarget = pos + direction;
+    if (startIndex >= 0 && pos >= 0 && historyTarget >= 0 && historyTarget < state.history.length) {
+      const idx = state.history[historyTarget];
+      try {
+        await preloadAndDecode(state.slides[idx]);
+        return { index: idx, src: state.slides[idx], historyPos: historyTarget };
+      } catch (err) {
+        console.warn(`[Signage] Skipping failed slide (${state.slides[idx]}):`, err.message);
+      }
+    }
+
+    if (startIndex < 0) state.shuffleBag = [];
+
+    for (let attempt = 0; attempt < total; attempt++) {
+      if (state.shuffleBag.length === 0) refillShuffleBag(startIndex);
+      const idx = state.shuffleBag.pop();
+      if (idx === undefined) break;
+      try {
+        await preloadAndDecode(state.slides[idx]);
+        const insertAt = direction > 0 ? Math.max(pos, -1) + 1 : Math.max(pos, 0);
+        return { index: idx, src: state.slides[idx], insertAt };
+      } catch (err) {
+        console.warn(`[Signage] Skipping failed slide (${state.slides[idx]}):`, err.message);
+      }
+    }
+    return null;
+  }
+
+  function commitShuffleStep(next) {
+    if (!state.shuffle) return;
+    if (next.historyPos !== undefined) {
+      state.historyPos = next.historyPos;
+    } else if (next.insertAt !== undefined) {
+      state.history.splice(next.insertAt, 0, next.index);
+      state.historyPos = next.insertAt;
+      if (state.history.length > MAX_HISTORY) {
+        if (state.historyPos > MAX_HISTORY / 2) {
+          state.history.shift();
+          state.historyPos -= 1;
+        } else {
+          state.history.pop();
+        }
+      }
+    }
+  }
+
   function togglePause() {
     state.isPaused = !state.isPaused;
     if (state.isPaused) {
@@ -263,6 +370,9 @@
     });
     const nextButton = createControlButton('التالي ▶', () => navigateSlides(1));
     const fullscreenButton = createControlButton('⛶ ملء الشاشة', toggleFullscreen);
+    let shuffleButton;
+    shuffleButton = createControlButton('🔀 عشوائي: إيقاف', () => toggleShuffle(shuffleButton));
+    updateShuffleButton(shuffleButton);
     const audioButton = createControlButton('Play Audio', () => toggleAudio(audioButton));
 
     const usbButton = createControlButton('تشغيل صوت من الفلاشة', () => {
@@ -280,6 +390,7 @@
     bar.appendChild(previousButton);
     bar.appendChild(pauseButton);
     bar.appendChild(nextButton);
+    bar.appendChild(shuffleButton);
     bar.appendChild(fullscreenButton);
     bar.appendChild(audioButton);
     bar.appendChild(usbButton);
@@ -364,6 +475,11 @@
         case 'Spacebar':
           event.preventDefault();
           togglePause();
+          break;
+        case 's':
+        case 'S':
+          event.preventDefault();
+          toggleShuffle(shuffleButton);
           break;
         case 'f':
         case 'F':
@@ -537,6 +653,10 @@
     const total = state.slides.length;
     if (total === 0) return null;
 
+    if (state.shuffle && total > 1) {
+      return findShuffledSlide(startIndex, direction);
+    }
+
     for (let offset = 1; offset <= total; offset++) {
       const candidateIndex = (startIndex + offset * direction + total) % total;
       const candidateSrc = state.slides[candidateIndex];
@@ -568,6 +688,8 @@
       dom.slideA.className = 'slide-layer is-active';
       state.activeBuffer = 'a';
       state.currentIndex = nextIndex;
+      state.history = [nextIndex];
+      state.historyPos = 0;
       scheduleNextSlide();
       return;
     }
@@ -643,12 +765,51 @@
     const next = await findNextValidSlide(state.currentIndex, direction);
     state.isNavigating = false;
     if (next) {
+      commitShuffleStep(next);
       crossfadeToSlide(next.src, next.index);
       showControlStatus(next.index);
     } else {
       console.warn('[Signage] All slides failed to load; retrying...');
       window.setTimeout(scheduleNextSlide, RETRY_DELAY_MS);
     }
+  }
+
+  /**
+   * Very light winter-rain overlay: a few dozen CSS-animated drops that only
+   * use transform (GPU-composited). Disable with "winterRain": false in
+   * media-config.json, or tune with { "enabled": true, "drops": 28 }.
+   */
+  function initRain() {
+    if (state.rainInitialized || !dom.viewport) return;
+    state.rainInitialized = true;
+
+    const cfg = state.config ? state.config.winterRain : undefined;
+    if (cfg === false || (cfg && cfg.enabled === false)) return;
+
+    let count = 28;
+    if (cfg && Number.isFinite(cfg.drops)) {
+      count = Math.max(0, Math.min(80, Math.round(cfg.drops)));
+    }
+    if (count === 0) return;
+
+    const durations = [[1.9, 2.6], [1.4, 1.9], [1.0, 1.4]];
+    const layer = document.createElement('div');
+    layer.id = 'winter-rain';
+    layer.className = 'rain-layer';
+    layer.setAttribute('aria-hidden', 'true');
+
+    for (let i = 0; i < count; i++) {
+      const depth = i % 3;
+      const range = durations[depth];
+      const duration = range[0] + Math.random() * (range[1] - range[0]);
+      const drop = document.createElement('i');
+      drop.className = `rain-drop rain-${depth}`;
+      drop.style.left = `${(-5 + Math.random() * 125).toFixed(1)}%`;
+      drop.style.animationDuration = `${duration.toFixed(2)}s`;
+      drop.style.animationDelay = `-${(Math.random() * duration).toFixed(2)}s`;
+      layer.appendChild(drop);
+    }
+    dom.viewport.appendChild(layer);
   }
 
   /**
@@ -671,6 +832,7 @@
             ? [config.backgroundAudio]
             : [];
         initControls();
+        initRain();
 
         const transitionMs = Number.isFinite(config.transitionDurationMs)
           ? config.transitionDurationMs

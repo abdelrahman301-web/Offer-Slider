@@ -215,3 +215,55 @@ body {
     transform: translate3d(0, 0, 0) rotate(360deg);
   }
 }
+
+/* ==========================================================================
+   Winter rain overlay (very light: ~28 drops, transform-only animation)
+   ========================================================================== */
+.rain-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+}
+
+.rain-drop {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 0;
+  display: block;
+  will-change: transform;
+  animation-name: rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.rain-drop::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: linear-gradient(to bottom, rgba(214, 232, 255, 0), rgba(214, 232, 255, 0.7));
+  transform: rotate(12deg);
+  transform-origin: top center;
+}
+
+.rain-0::before { width: 1px; height: 2.4vh; opacity: 0.30; }
+.rain-1::before { width: 2px; height: 3.2vh; opacity: 0.40; }
+.rain-2::before { width: 2px; height: 4.2vh; opacity: 0.50; }
+
+@keyframes rain-fall {
+  from { transform: translate3d(0, -8vh, 0); }
+  to   { transform: translate3d(-26vh, 112vh, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rain-layer { display: none; }
+}
