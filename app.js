@@ -16,6 +16,8 @@
   const CONFIG_URL = './media-config.json';
   const SW_URL = './sw.js';
   const RETRY_DELAY_MS = 5000;
+  const IMAGE_LOAD_TIMEOUT_MS = 15000;
+  const WATCHDOG_INTERVAL_MS = 15000;
   const SW_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
   const dom = {
@@ -619,26 +621,38 @@
       const img = new Image();
       img.decoding = 'async';
 
+      let settled = false;
+      const done = (ok, value) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        if (ok) resolve(value); else reject(value);
+      };
+      // A stalled request / decode must never freeze the whole slideshow.
+      const timeoutId = window.setTimeout(() => {
+        done(false, new Error(`Image load timed out: ${src}`));
+      }, IMAGE_LOAD_TIMEOUT_MS);
+
       const onSuccess = () => {
         if (typeof img.decode === 'function') {
           img
             .decode()
-            .then(() => resolve(src))
+            .then(() => done(true, src))
             .catch(() => {
               // Some engines reject decode() on already-decoded or cached images
               if (img.complete && img.naturalWidth > 0) {
-                resolve(src);
+                done(true, src);
               } else {
-                reject(new Error(`Image decode failed: ${src}`));
+                done(false, new Error(`Image decode failed: ${src}`));
               }
             });
         } else {
-          resolve(src);
+          done(true, src);
         }
       };
 
       img.onload = onSuccess;
-      img.onerror = () => reject(new Error(`Image load failed: ${src}`));
+      img.onerror = () => done(false, new Error(`Image load failed: ${src}`));
       img.src = src;
     });
   }
@@ -762,8 +776,14 @@
     }
 
     state.isNavigating = true;
-    const next = await findNextValidSlide(state.currentIndex, direction);
-    state.isNavigating = false;
+    let next = null;
+    try {
+      next = await findNextValidSlide(state.currentIndex, direction);
+    } catch (err) {
+      console.error('[Signage] Navigation error:', err);
+    } finally {
+      state.isNavigating = false;
+    }
     if (next) {
       commitShuffleStep(next);
       crossfadeToSlide(next.src, next.index);
@@ -813,6 +833,25 @@
   }
 
   /**
+   * Safety net: if nothing is scheduled and nothing is busy, restart the timer
+   * so the slideshow can never stay frozen on one image.
+   */
+  function startWatchdog() {
+    window.setInterval(() => {
+      if (
+        state.currentIndex >= 0 &&
+        !state.isPaused &&
+        !state.isTransitioning &&
+        !state.isNavigating &&
+        state.timerId === null
+      ) {
+        console.warn('[Signage] Watchdog: slideshow was idle, resuming.');
+        scheduleNextSlide();
+      }
+    }, WATCHDOG_INTERVAL_MS);
+  }
+
+  /**
    * Bootstrap the digital signage application.
    */
   async function init() {
@@ -833,6 +872,7 @@
             : [];
         initControls();
         initRain();
+        startWatchdog();
 
         const transitionMs = Number.isFinite(config.transitionDurationMs)
           ? config.transitionDurationMs
