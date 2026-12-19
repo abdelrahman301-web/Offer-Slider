@@ -55,7 +55,12 @@
     shuffleBag: [],
     history: [],
     historyPos: -1,
-    rainInitialized: false
+    rainInitialized: false,
+    qrInitialized: false,
+    qrList: [],
+    qrIndex: 0,
+    qrShowTimerId: null,
+    qrHideTimerId: null
   };
 
   const SHUFFLE_PREF_KEY = 'signage.shuffle';
@@ -318,6 +323,7 @@
         window.clearTimeout(state.timerId);
         state.timerId = null;
       }
+      clearQr();
     } else {
       scheduleNextSlide();
     }
@@ -753,12 +759,101 @@
       window.clearTimeout(state.timerId);
     }
 
-    const slideDurationMs = state.config.slideDurationMs || 8000;
+    const slideDurationMs = state.config.slideDurationMs || 20000;
 
     state.timerId = window.setTimeout(() => {
       state.timerId = null;
       navigateSlides(1);
     }, slideDurationMs);
+
+    scheduleQr(slideDurationMs);
+  }
+
+  /* ------------------------------------------------------------------
+   * QR badge (bottom-left). Appears `qrShowAfterMs` after the slide is
+   * steady and disappears `qrHideBeforeEndMs` before the next slide, so
+   * with 20s slides it is visible from second 5 to second 15.
+   * QR images come from the "QR Code/" folder (listed by sync.js in
+   * media-config.json -> qrCodes). With several QRs they rotate, one per slide.
+   * ------------------------------------------------------------------ */
+  function clearQr() {
+    if (state.qrShowTimerId !== null) {
+      window.clearTimeout(state.qrShowTimerId);
+      state.qrShowTimerId = null;
+    }
+    if (state.qrHideTimerId !== null) {
+      window.clearTimeout(state.qrHideTimerId);
+      state.qrHideTimerId = null;
+    }
+    const badge = document.getElementById('qr-badge');
+    if (badge) badge.classList.remove('is-visible');
+  }
+
+  function scheduleQr(slideDurationMs) {
+    clearQr();
+    if (!state.qrInitialized || state.qrList.length === 0) return;
+
+    const cfg = state.config || {};
+    const showAfter = Number.isFinite(cfg.qrShowAfterMs) ? cfg.qrShowAfterMs : 5000;
+    const hideBefore = Number.isFinite(cfg.qrHideBeforeEndMs) ? cfg.qrHideBeforeEndMs : 5000;
+    const hideAt = slideDurationMs - hideBefore;
+    if (hideAt <= showAfter) return; // slide too short for a QR window
+
+    const badge = document.getElementById('qr-badge');
+    const img = badge ? badge.firstChild : null;
+    if (!badge || !img) return;
+
+    // Pick this slide's QR now (already decoded/cached) and rotate for next time.
+    img.src = state.qrList[state.qrIndex % state.qrList.length];
+    state.qrIndex = (state.qrIndex + 1) % state.qrList.length;
+
+    state.qrShowTimerId = window.setTimeout(() => {
+      state.qrShowTimerId = null;
+      badge.classList.add('is-visible');
+    }, showAfter);
+    state.qrHideTimerId = window.setTimeout(() => {
+      state.qrHideTimerId = null;
+      badge.classList.remove('is-visible');
+    }, hideAt);
+  }
+
+  function initQr() {
+    if (state.qrInitialized || !dom.viewport) return;
+    const cfg = state.config || {};
+    const list = Array.isArray(cfg.qrCodes)
+      ? cfg.qrCodes.filter(src => typeof src === 'string' && src)
+      : [];
+    if (list.length === 0) return;
+
+    const badge = document.createElement('div');
+    badge.id = 'qr-badge';
+    badge.className = 'qr-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    if (Number.isFinite(cfg.qrSizeVh) && cfg.qrSizeVh > 0) {
+      badge.style.width = `${cfg.qrSizeVh}vh`;
+      badge.style.height = `${cfg.qrSizeVh}vh`;
+    }
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    badge.appendChild(img);
+    dom.viewport.appendChild(badge);
+    state.qrInitialized = true;
+
+    // Pre-decode in the background; broken files are silently dropped.
+    list.forEach((src) => {
+      preloadAndDecode(src).then(() => {
+        state.qrList.push(src);
+        // If the first slide is already steady and had no QR yet, start now.
+        if (state.qrList.length === 1 && state.currentIndex >= 0 &&
+            state.timerId !== null && !state.isPaused) {
+          scheduleQr(state.config.slideDurationMs || 20000);
+        }
+      }).catch((err) => {
+        console.warn(`[Signage] QR skipped (${src}):`, err.message);
+      });
+    });
   }
 
   async function navigateSlides(direction) {
@@ -774,6 +869,7 @@
       window.clearTimeout(state.timerId);
       state.timerId = null;
     }
+    clearQr();
 
     state.isNavigating = true;
     let next = null;
@@ -795,40 +891,94 @@
   }
 
   /**
-   * Very light winter-rain overlay: a few dozen CSS-animated drops that only
-   * use transform (GPU-composited). Disable with "winterRain": false in
-   * media-config.json, or tune with { "enabled": true, "drops": 28 }.
+   * Lightweight Christmas / rain overlay (GPU-friendly: only opacity/transform).
+   * - Rain (always on, as before): 28 vertical blue drops.
+   *   Disable with "winterRain": false, tune with { "drops": 28 }.
+   * - Christmas decor (lights + falling snow/sparkles): until "christmas.endDate"
+   *   (default 2027-01-07). Disable with "christmas": false.
+   *   Tune with { "flakes": 12, "endDate": "2027-01-07" }.
    */
-  function initRain() {
+  function initFx() {
     if (state.rainInitialized || !dom.viewport) return;
     state.rainInitialized = true;
 
-    const cfg = state.config ? state.config.winterRain : undefined;
-    if (cfg === false || (cfg && cfg.enabled === false)) return;
+    const cfg = state.config || {};
+    const rainCfg = cfg.winterRain;
+    const xmasCfg = cfg.christmas;
 
-    let count = 28;
-    if (cfg && Number.isFinite(cfg.drops)) {
-      count = Math.max(0, Math.min(80, Math.round(cfg.drops)));
+    const rainOn = !(rainCfg === false || (rainCfg && rainCfg.enabled === false));
+    let xmasOn = !(xmasCfg === false || (xmasCfg && xmasCfg.enabled === false));
+
+    if (xmasOn) {
+      const endText = (xmasCfg && typeof xmasCfg.endDate === 'string')
+        ? xmasCfg.endDate : '2027-01-07';
+      const end = new Date(`${endText}T00:00:00`);
+      if (!isNaN(end.getTime()) && Date.now() > end.getTime()) xmasOn = false;
     }
-    if (count === 0) return;
+    if (!rainOn && !xmasOn) return;
 
-    const durations = [[1.9, 2.6], [1.4, 1.9], [1.0, 1.4]];
     const layer = document.createElement('div');
-    layer.id = 'winter-rain';
-    layer.className = 'rain-layer';
+    layer.id = 'fx-layer';
+    layer.className = 'fx-layer';
     layer.setAttribute('aria-hidden', 'true');
 
-    for (let i = 0; i < count; i++) {
-      const depth = i % 3;
-      const range = durations[depth];
-      const duration = range[0] + Math.random() * (range[1] - range[0]);
-      const drop = document.createElement('i');
-      drop.className = `rain-drop rain-${depth}`;
-      drop.style.left = `${(-5 + Math.random() * 125).toFixed(1)}%`;
-      drop.style.animationDuration = `${duration.toFixed(2)}s`;
-      drop.style.animationDelay = `-${(Math.random() * duration).toFixed(2)}s`;
-      layer.appendChild(drop);
+    if (rainOn) {
+      let drops = 28;
+      if (rainCfg && Number.isFinite(rainCfg.drops)) {
+        drops = Math.max(0, Math.min(80, Math.round(rainCfg.drops)));
+      }
+      for (let i = 0; i < drops; i++) {
+        const duration = 0.6 + Math.random() * 0.7;
+        const drop = document.createElement('i');
+        drop.className = 'rain-drop';
+        drop.style.left = `${(Math.random() * 100).toFixed(1)}%`;
+        drop.style.opacity = (0.2 + Math.random() * 0.6).toFixed(2);
+        drop.style.animationDuration = `${duration.toFixed(2)}s`;
+        drop.style.animationDelay = `-${(Math.random() * duration).toFixed(2)}s`;
+        layer.appendChild(drop);
+      }
     }
+
+    if (xmasOn) {
+      let flakes = 12;
+      if (xmasCfg && Number.isFinite(xmasCfg.flakes)) {
+        flakes = Math.max(0, Math.min(30, Math.round(xmasCfg.flakes)));
+      }
+      for (let i = 0; i < flakes; i++) {
+        const duration = 5 + Math.random() * 5;
+        const size = 1.3 + Math.random() * 1.3;
+        const flake = document.createElement('i');
+        // 2 of 3 are snowflakes, 1 of 3 is a golden sparkle
+        flake.className = `snow-flake ${i % 3 === 2 ? 'snow-spark' : 'snow-ice'}`;
+        flake.style.left = `${(Math.random() * 100).toFixed(1)}%`;
+        flake.style.width = `${size.toFixed(2)}vh`;
+        flake.style.height = `${size.toFixed(2)}vh`;
+        flake.style.animationDuration = `${duration.toFixed(2)}s`;
+        flake.style.animationDelay = `-${(Math.random() * duration).toFixed(2)}s`;
+        layer.appendChild(flake);
+      }
+
+      // Top light string: bulbs grouped in 4 colour groups -> only 4 animations.
+      const bulbCount = Math.max(12, Math.min(60,
+        Math.round(window.innerWidth / (window.innerHeight * 0.045))));
+      const lights = document.createElement('div');
+      lights.className = 'xmas-lights';
+      const groups = [];
+      for (let g = 0; g < 4; g++) {
+        const group = document.createElement('div');
+        group.className = `xmas-group xmas-g${g}`;
+        lights.appendChild(group);
+        groups.push(group);
+      }
+      for (let i = 0; i < bulbCount; i++) {
+        const bulb = document.createElement('i');
+        bulb.className = 'xmas-bulb';
+        bulb.style.left = `${(((i + 0.5) / bulbCount) * 100).toFixed(2)}%`;
+        groups[i % 4].appendChild(bulb);
+      }
+      layer.appendChild(lights);
+    }
+
     dom.viewport.appendChild(layer);
   }
 
@@ -871,7 +1021,8 @@
             ? [config.backgroundAudio]
             : [];
         initControls();
-        initRain();
+        initFx();
+        initQr();
         startWatchdog();
 
         const transitionMs = Number.isFinite(config.transitionDurationMs)

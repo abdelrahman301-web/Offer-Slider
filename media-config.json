@@ -1,5 +1,5 @@
 {
-  "slideDurationMs": 8000,
+  "slideDurationMs": 20000,
   "transitionDurationMs": 800,
   "backgroundAudio": [
     "./audio/bg.mp3?v=1749e47e"
@@ -46,11 +46,31 @@
     "./slideshow/4 (9).webp?v=5089e1f1",
     "./slideshow/4 (10).webp?v=74477930",
     "./slideshow/4 (11).webp?v=fc2ec65a",
+    "./slideshow/Cottonil_promotional_poster_design_dc4c269c.webp?v=d8dae4d5",
+    "./slideshow/Cottonil_promotional_poster_pric…_2a6383a4.webp?v=80ad625d",
+    "./slideshow/Design_promotional_print_poster_…_090a1bff.webp?v=43438db5",
+    "./slideshow/Design_promotional_print_poster_4a0d0ba1.webp?v=b0da6d9b",
     "./slideshow/Designing_Cottonil_promotional_p…_bf420a2a.webp?v=6a505cd5",
+    "./slideshow/Designing_Cottonil_promotional_p…_fe7e7d85.webp?v=386591ca",
+    "./slideshow/Designing_promotional_print_poster_6b119796.webp?v=8fd83206",
+    "./slideshow/Designing_promotional_print_poster_9a774442.webp?v=1156c398",
+    "./slideshow/Designing_promotional_print_poster_95d7ec01.webp?v=07724888",
+    "./slideshow/Designing_promotional_print_poster_7945a174.webp?v=4e2f0937",
+    "./slideshow/Designing_promotional_print_poster_a260eda2.webp?v=a80d7f81",
     "./slideshow/Designing_promotional_print_poster_f6ebdf9c.webp?v=bc9cd455",
     "./slideshow/Designing_promotional_t-shirt_pr…_d833a116.webp?v=a334364e",
+    "./slideshow/Lasso_bra_promotional_poster_design_a56d8903.webp?v=a4c9ab5b",
+    "./slideshow/Promotional_poster_for_Cottonil_…_6b726ed9.webp?v=5a8cfd7d",
+    "./slideshow/Promotional_poster_for_men_therm…_8bc4167f.webp?v=201221fe",
+    "./slideshow/Promotional_poster_for_men_under…_3ed8fb7b.webp?v=a66fe4b8",
+    "./slideshow/Promotional_print_poster_for_Cot…_6394082d.webp?v=8ae77d3c",
     "./slideshow/Q1 (1).webp?v=ecd61dfe",
     "./slideshow/Q1 (2).webp?v=ffd081cb",
     "./slideshow/Q1 (3).webp?v=9457fe6f"
-  ]
+  ],
+  "qrCodes": [
+    "./QR Code/qr tele.webp?v=c4b57de1"
+  ],
+  "qrShowAfterMs": 5000,
+  "qrHideBeforeEndMs": 5000
 }

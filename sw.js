@@ -1,4 +1,4 @@
-const CACHE_VERSION = '6e6a0c34bbfe';
+const CACHE_VERSION = '1c3a93406ea4';
 const SHELL_CACHE_NAME = `signage-shell-${CACHE_VERSION}`;
 const MEDIA_CACHE_NAME = 'signage-media';
 
@@ -29,6 +29,9 @@ function getMediaUrls(config) {
     mediaUrls.push.apply(mediaUrls, config.backgroundAudio);
   } else if (typeof config.backgroundAudio === 'string') {
     mediaUrls.push(config.backgroundAudio);
+  }
+  if (Array.isArray(config.qrCodes)) {
+    mediaUrls.push.apply(mediaUrls, config.qrCodes);
   }
   if (mediaUrls.some((url) => typeof url !== 'string' || !url)) {
     throw new Error('Invalid media URL in media-config.json.');

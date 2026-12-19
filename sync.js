@@ -4,6 +4,7 @@ const crypto = require('crypto');
 
 const slidesDir = path.join(__dirname, 'slideshow');
 const audioDir = path.join(__dirname, 'audio');
+const qrDir = path.join(__dirname, 'QR Code');
 const configPath = path.join(__dirname, 'media-config.json');
 const swPath = path.join(__dirname, 'sw.js');
 
@@ -20,6 +21,14 @@ const audioExtensions = new Set(['.mp3', '.ogg', '.m4a', '.wav']);
 const audioFiles = fs.existsSync(audioDir)
   ? fs.readdirSync(audioDir, { withFileTypes: true })
     .filter(entry => entry.isFile() && audioExtensions.has(path.extname(entry.name).toLowerCase()))
+    .map(entry => entry.name)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+  : [];
+
+const qrExtensions = new Set(['.webp', '.png', '.jpg', '.jpeg', '.svg']);
+const qrFiles = fs.existsSync(qrDir)
+  ? fs.readdirSync(qrDir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && qrExtensions.has(path.extname(entry.name).toLowerCase()))
     .map(entry => entry.name)
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
   : [];
@@ -57,6 +66,10 @@ config.backgroundAudio = audioFiles.map(file => {
   const url = `./audio/${file}`;
   return hashUrl(url, path.join(audioDir, file));
 });
+config.qrCodes = qrFiles.map(file => {
+  const url = `./QR Code/${file}`;
+  return hashUrl(url, path.join(qrDir, file));
+});
 if (typeof config.backgroundVideo === 'string' && config.backgroundVideo) {
   config.backgroundVideo = hashUrl(
     config.backgroundVideo,
@@ -89,4 +102,4 @@ const cacheVersion = crypto.createHash('sha256')
 sw = sw.replace(/const CACHE_VERSION = '[^']+';/, `const CACHE_VERSION = '${cacheVersion}';`);
 fs.writeFileSync(swPath, sw, 'utf8');
 
-console.log(`تم تحديث القائمة إلى ${files.length} صورة و${audioFiles.length} مسار صوت، وتحديث إصدار الكاش إلى ${cacheVersion}`);
+console.log(`تم تحديث القائمة إلى ${files.length} صورة و${audioFiles.length} مسار صوت و${qrFiles.length} كود QR، وتحديث إصدار الكاش إلى ${cacheVersion}`);
