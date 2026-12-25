@@ -58,9 +58,7 @@
     rainInitialized: false,
     qrInitialized: false,
     qrList: [],
-    qrIndex: 0,
-    qrShowTimerId: null,
-    qrHideTimerId: null
+    qrIndex: 0
   };
 
   const SHUFFLE_PREF_KEY = 'signage.shuffle';
@@ -770,51 +768,33 @@
   }
 
   /* ------------------------------------------------------------------
-   * QR badge (bottom-left). Appears `qrShowAfterMs` after the slide is
-   * steady and disappears `qrHideBeforeEndMs` before the next slide, so
-   * with 20s slides it is visible from second 5 to second 15.
+   * QR badge (left side). Visible for the whole slide and travels from the
+   * top-left corner to the bottom-left corner over `slideDurationMs`.
    * QR images come from the "QR Code/" folder (listed by sync.js in
    * media-config.json -> qrCodes). With several QRs they rotate, one per slide.
    * ------------------------------------------------------------------ */
   function clearQr() {
-    if (state.qrShowTimerId !== null) {
-      window.clearTimeout(state.qrShowTimerId);
-      state.qrShowTimerId = null;
-    }
-    if (state.qrHideTimerId !== null) {
-      window.clearTimeout(state.qrHideTimerId);
-      state.qrHideTimerId = null;
-    }
+    // Fade out only: the travel animation keeps its position, so no jump.
     const badge = document.getElementById('qr-badge');
     if (badge) badge.classList.remove('is-visible');
   }
 
   function scheduleQr(slideDurationMs) {
-    clearQr();
     if (!state.qrInitialized || state.qrList.length === 0) return;
 
-    const cfg = state.config || {};
-    const showAfter = Number.isFinite(cfg.qrShowAfterMs) ? cfg.qrShowAfterMs : 5000;
-    const hideBefore = Number.isFinite(cfg.qrHideBeforeEndMs) ? cfg.qrHideBeforeEndMs : 5000;
-    const hideAt = slideDurationMs - hideBefore;
-    if (hideAt <= showAfter) return; // slide too short for a QR window
-
     const badge = document.getElementById('qr-badge');
-    const img = badge ? badge.firstChild : null;
+    const img = badge ? badge.querySelector('img') : null;
     if (!badge || !img) return;
 
     // Pick this slide's QR now (already decoded/cached) and rotate for next time.
     img.src = state.qrList[state.qrIndex % state.qrList.length];
     state.qrIndex = (state.qrIndex + 1) % state.qrList.length;
 
-    state.qrShowTimerId = window.setTimeout(() => {
-      state.qrShowTimerId = null;
-      badge.classList.add('is-visible');
-    }, showAfter);
-    state.qrHideTimerId = window.setTimeout(() => {
-      state.qrHideTimerId = null;
-      badge.classList.remove('is-visible');
-    }, hideAt);
+    // Restart the travel from the top (forced reflow resets the animation).
+    badge.classList.remove('is-moving');
+    void badge.offsetWidth;
+    badge.style.animationDuration = `${slideDurationMs}ms`;
+    badge.classList.add('is-moving', 'is-visible');
   }
 
   function initQr() {
@@ -831,13 +811,19 @@
     badge.setAttribute('aria-hidden', 'true');
     if (Number.isFinite(cfg.qrSizeVh) && cfg.qrSizeVh > 0) {
       badge.style.width = `${cfg.qrSizeVh}vh`;
-      badge.style.height = `${cfg.qrSizeVh}vh`;
+      badge.style.bottom = `calc(2.2vh + ${cfg.qrSizeVh}vh)`;
+    }
+    const card = document.createElement('div');
+    card.className = 'qr-card';
+    if (Number.isFinite(cfg.qrSizeVh) && cfg.qrSizeVh > 0) {
+      card.style.height = `${cfg.qrSizeVh}vh`;
     }
     const img = document.createElement('img');
     img.alt = '';
     img.decoding = 'async';
     img.draggable = false;
-    badge.appendChild(img);
+    card.appendChild(img);
+    badge.appendChild(card);
     dom.viewport.appendChild(badge);
     state.qrInitialized = true;
 

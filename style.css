@@ -325,27 +325,45 @@ body {
 }
 
 /* ==========================================================================
-   QR badge (bottom-left, fades in/out; opacity-only animation)
+   QR badge (left side, moves top -> bottom during each slide)
    ========================================================================== */
+/* Invisible track: its height is the travel distance (translateY 100%). */
 .qr-badge {
   position: absolute;
   left: 2.2vh;
-  bottom: 2.2vh;
-  width: 12vh;
-  height: 12vh;
-  padding: 0.7vh;
+  top: 4vh;               /* below the Christmas bulbs */
+  bottom: 21.2vh;         /* 2.2vh margin + QR height */
+  width: 19vh;
   z-index: 6;
-  border-radius: 1.2vh;
-  background-color: #ffffff;
   opacity: 0;
   pointer-events: none;
   transform: translate3d(0, 0, 0);
-  will-change: opacity;
+  will-change: transform, opacity;
   transition: opacity 500ms ease-in-out;
 }
 
 .qr-badge.is-visible {
   opacity: 1;
+}
+
+.qr-badge.is-moving {
+  animation-name: qr-travel;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes qr-travel {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(0, 100%, 0); }
+}
+
+.qr-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 19vh;
+  padding: 0.9vh;
+  border-radius: 1.6vh;
+  background-color: #ffffff;
 }
 
 .qr-badge img {
