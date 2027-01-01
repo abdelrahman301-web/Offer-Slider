@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'a59bda55d3c4';
+const CACHE_VERSION = '2c543db493fe';
 const SHELL_CACHE_NAME = `signage-shell-${CACHE_VERSION}`;
 const MEDIA_CACHE_NAME = 'signage-media';
 
